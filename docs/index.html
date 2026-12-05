@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Random Forest Algorithm Visualiser · Crop Yield Forecasting</title>
+<meta name="description" content="Watch a random forest forecast crop yield: grow a regression tree split by split, then add trees one at a time and see out-of-bag error, test error, feature importance and the forecast update live.">
+<meta property="og:title" content="Random Forest Algorithm Visualiser · Crop Yield Forecasting">
+<meta property="og:description" content="Interactive, step-by-step random forest on 35 years of yield and weather data.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 6 17h6l-5 8h18l-5-8h6z' fill='%232f7d32'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f8f7f2; --surface:#ffffff; --surface-2:#f2f1ea; --border:#e0ddd0;
+  --text:#1b1a14; --muted:#646152; --accent:#2f7d32; --accent-soft:#dcefd6;
+  --lo:#f3e6b3; --hi:#1f6b2a; --act:#1b1a14; --fc:#c2410c; --oob:#2563eb; --good:#2b8a3e; --warn:#b35c00;
+  --shadow:0 1px 2px rgba(24,24,16,.05),0 4px 16px rgba(24,24,16,.06);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e0f0b; --surface:#16180f; --surface-2:#1d2015; --border:#2c3023;
+    --text:#ebeadf; --muted:#a2a08e; --accent:#7bd07f; --accent-soft:#1c3319;
+    --lo:#3a3417; --hi:#8be08f; --act:#ebeadf; --fc:#fb923c; --oob:#60a5fa; --good:#51cf66; --warn:#ffa94d;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e0f0b; --surface:#16180f; --surface-2:#1d2015; --border:#2c3023;
+  --text:#ebeadf; --muted:#a2a08e; --accent:#7bd07f; --accent-soft:#1c3319;
+  --lo:#3a3417; --hi:#8be08f; --act:#ebeadf; --fc:#fb923c; --oob:#60a5fa; --good:#51cf66; --warn:#ffa94d;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent)}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:.9em}
+:not(pre)>code{background:var(--surface-2);border:1px solid var(--border);padding:.05em .35em;border-radius:5px}
+.wrap{max-width:1160px;margin:0 auto;padding:0 20px}
+@media (max-width:480px){.wrap{padding:0 14px}}
+nav.top{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 85%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
+nav.top .wrap{display:flex;align-items:center;gap:18px;height:56px}
+.brand{font-weight:700;text-decoration:none;color:var(--text);white-space:nowrap}
+nav.top .links{display:flex;gap:18px;margin-left:auto;overflow-x:auto;scrollbar-width:none}
+nav.top .links a{color:var(--muted);text-decoration:none;font-size:.92rem;white-space:nowrap}
+#theme{display:grid;place-items:center;background:none;border:1px solid var(--border);color:var(--text);border-radius:8px;width:34px;height:34px;cursor:pointer;flex:none}
+@media (max-width:640px){nav.top .links a.opt{display:none}}
+header.hero{padding:52px 0 26px}
+.eyebrow{color:var(--accent);font-weight:600;font-size:.85rem;letter-spacing:.08em;text-transform:uppercase}
+h1{font-size:clamp(1.9rem,5vw,2.9rem);line-height:1.1;margin:.3em 0 .4em;letter-spacing:-.02em}
+.lede{font-size:1.08rem;color:var(--muted);max-width:780px;margin:0}
+section{padding:38px 0;border-top:1px solid var(--border)}
+h2{font-size:clamp(1.35rem,3vw,1.8rem);margin:0 0 .3em}
+h2 .n{color:var(--accent);font-family:"JetBrains Mono",monospace;font-size:.8em;margin-right:.4em}
+h3{font-size:1.02rem;margin:0 0 .4em}
+.sub{color:var(--muted);margin:0 0 20px;max-width:800px}
+.eq{font:600 .98rem/1.7 "JetBrains Mono",monospace;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:11px 15px;overflow-x:auto;white-space:nowrap;margin:0 0 18px}
+.panel{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:20px;align-items:start}
+@media (max-width:880px){.panel{grid-template-columns:1fr}}
+.stage{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:10px;box-shadow:var(--shadow)}
+.stage+.stage{margin-top:14px}
+.stage canvas{display:block;width:100%;border-radius:8px}
+.cap{font-size:.8rem;color:var(--muted);margin:6px 4px 0;display:flex;gap:12px;flex-wrap:wrap}
+.controls{display:flex;flex-direction:column;gap:13px}
+.ctrl label{display:flex;justify-content:space-between;font-weight:600;font-size:.9rem;margin-bottom:5px}
+.ctrl label output{font-family:"JetBrains Mono",monospace;color:var(--accent)}
+.ctrl small{color:var(--muted);display:flex;justify-content:space-between;font-size:.76rem}
+input[type=range]{width:100%;accent-color:var(--accent)}
+select{width:100%;padding:7px 9px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:500 .9rem Inter,sans-serif}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{flex:1 1 auto;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font:500 .86rem Inter,sans-serif}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+:root[data-theme="dark"] .btn.primary{color:#0b1409}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn.primary{color:#0b1409}}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{padding:5px 9px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--muted);cursor:pointer;font:500 .8rem Inter,sans-serif}
+.chips button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--text);font-weight:600}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:8px 11px}
+.stat b{display:block;font:700 1.12rem "JetBrains Mono",monospace}
+.stat span{font-size:.75rem;color:var(--muted)}
+.note{background:var(--accent-soft);border-radius:10px;padding:11px 13px;font-size:.9rem}
+.sw{display:inline-block;width:14px;height:3px;margin-right:5px;vertical-align:3px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px;box-shadow:var(--shadow)}
+.card p{margin:.2em 0 0;color:var(--muted);font-size:.93rem}
+.status{font-weight:600}.status.good{color:var(--good)}.status.warn{color:var(--warn)}
+footer{padding:34px 0 54px;color:var(--muted);font-size:.9rem;border-top:1px solid var(--border)}
+footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
+</style>
+</head>
+<body>
+<nav class="top" aria-label="Main"><div class="wrap">
+  <a class="brand" href="#">🌾 Random Forest Visualiser</a>
+  <div class="links"><a href="#tree">One tree</a><a href="#forest">The forest</a><a class="opt" href="#how">How it works</a><a href="https://github.com/lunganlungpg/agri-rf-forecasting">GitHub</a></div>
+  <button id="theme" title="Toggle light/dark theme" aria-label="Toggle theme"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
+</div></nav>
+
+<header class="hero"><div class="wrap">
+  <div class="eyebrow">Algorithm visualiser · agri-rf-forecasting</div>
+  <h1>Watch a random forest forecast yield</h1>
+  <p class="lede">The repository's 35-year yield and weather series, with the same lag and moving-average features as the Python pipeline. First grow a single regression tree one split at a time, then add trees to a forest and watch the forecast, its uncertainty band and the error settle. Every control retrains immediately.</p>
+</div></header>
+
+<main>
+<section id="tree"><div class="wrap">
+  <h2><span class="n">01</span>Grow one regression tree</h2>
+  <p class="sub">A tree repeatedly splits the years into two groups on whichever feature and threshold cuts the squared error most, then predicts each leaf's mean yield. Here it uses two features so every split is visible as a line in the plane. Each step adds the split with the largest error reduction.</p>
+  <div class="eq">split = argmax<sub>j, s</sub> [ SSE(node) − SSE(x<sub>j</sub> ≤ s) − SSE(x<sub>j</sub> &gt; s) ] &nbsp;·&nbsp; leaf prediction = mean yield of its training years</div>
+  <div class="panel">
+    <div>
+      <div class="stage"><canvas id="part" data-h="380" data-ratio="0.9" aria-label="Partition of the feature plane by the tree"></canvas>
+        <div class="cap"><span>● in-bootstrap year (size = times drawn) · ○ out-of-bag year · colour = predicted yield · orange = newest split</span></div></div>
+      <div class="stage"><canvas id="tdiag" data-h="230" aria-label="Tree diagram"></canvas>
+        <div class="cap"><span id="tdCap">Tree diagram: node colour = mean yield, label = split rule</span></div></div>
+    </div>
+    <div class="controls">
+      <div class="two">
+        <div class="ctrl"><label for="tx">x feature</label><select id="tx"></select></div>
+        <div class="ctrl"><label for="ty">y feature</label><select id="ty"></select></div>
+      </div>
+      <div class="ctrl"><label for="tDepth">max_depth <output id="tDepthO"></output></label><input id="tDepth" type="range" min="1" max="8" step="1" value="4"></div>
+      <div class="ctrl"><label for="tLeaf">min_samples_leaf <output id="tLeafO"></output></label><input id="tLeaf" type="range" min="1" max="8" step="1" value="2"></div>
+      <div class="ctrl"><label><span><input type="checkbox" id="tBoot" checked> bootstrap sample</span></label></div>
+      <div class="row"><button class="btn primary" id="tPlay">Play</button><button class="btn" id="tStep">Split</button><button class="btn" id="tAll">Grow fully</button><button class="btn" id="tNew">New sample</button></div>
+      <div class="stats">
+        <div class="stat"><b id="tLeaves">1</b><span>leaves</span></div>
+        <div class="stat"><b id="tDepthNow">0</b><span>depth</span></div>
+        <div class="stat"><b id="tIn">–</b><span>in-bag RMSE (kg/ha)</span></div>
+        <div class="stat"><b id="tOob">–</b><span>out-of-bag RMSE (kg/ha)</span></div>
+      </div>
+      <div class="note" id="tNote"></div>
+    </div>
+  </div>
+</div></section>
+
+<section id="forest"><div class="wrap">
+  <h2><span class="n">02</span>Build the forest, tree by tree</h2>
+  <p class="sub">Each tree sees its own bootstrap sample of the training years and, at every split, a random subset of <code>max_features</code> features. Averaging many such trees cancels much of their variance. Years after the split line are a genuine forecast: no tree ever sees them.</p>
+  <div class="eq">ŷ(x) = (1/B) Σ<sub>b</sub> T<sub>b</sub>(x) &nbsp;·&nbsp; OOB prediction for year i = mean of the trees whose bootstrap missed i &nbsp;·&nbsp; importance<sub>j</sub> = Σ SSE reduction on feature j</div>
+  <div class="panel">
+    <div>
+      <div class="stage"><canvas id="ts" data-h="300" aria-label="Actual and forecast yield over time"></canvas>
+        <div class="cap"><span><span class="sw" style="background:var(--act)"></span>actual</span><span><span class="sw" style="background:var(--oob)"></span>out-of-bag fit (training years)</span><span><span class="sw" style="background:var(--fc)"></span>forecast (test years)</span><span>band: 10–90% of tree predictions</span></div></div>
+      <div class="two" style="margin-top:14px">
+        <div class="stage" style="margin:0"><canvas id="errc" data-h="190" aria-label="Error against number of trees"></canvas><div class="cap"><span><span class="sw" style="background:var(--oob)"></span>OOB RMSE</span><span><span class="sw" style="background:var(--fc)"></span>test RMSE</span></div></div>
+        <div class="stage" style="margin:0"><canvas id="imp" data-h="190" aria-label="Feature importance"></canvas><div class="cap"><span>Impurity-based importance (sums to 1)</span></div></div>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="ctrl"><label>Features</label><div class="chips" id="feats"></div></div>
+      <div class="ctrl"><label for="nT">Trees <output id="nTO"></output></label><input id="nT" type="range" min="1" max="300" step="1" value="150"></div>
+      <div class="ctrl"><label for="fDepth">max_depth <output id="fDepthO"></output></label><input id="fDepth" type="range" min="1" max="10" step="1" value="5"></div>
+      <div class="ctrl"><label for="mtry">max_features <output id="mtryO"></output></label><input id="mtry" type="range" min="1" max="9" step="1" value="9"><small><span>1 = most random</span><span>all = bagging</span></small></div>
+      <div class="ctrl"><label for="fLeaf">min_samples_leaf <output id="fLeafO"></output></label><input id="fLeaf" type="range" min="1" max="6" step="1" value="1"></div>
+      <div class="ctrl"><label for="split">Train up to year <output id="splitO"></output></label><input id="split" type="range" min="2000" max="2022" step="1" value="2017"></div>
+      <div class="row"><button class="btn primary" id="fPlay">Pause</button><button class="btn" id="fStep">+1 tree</button><button class="btn" id="fAll">All trees</button><button class="btn" id="fSeed">New seed</button></div>
+      <div class="stats">
+        <div class="stat"><b id="fN">0</b><span>trees grown</span></div>
+        <div class="stat"><b id="fR2">–</b><span>OOB R² (training years)</span></div>
+        <div class="stat"><b id="fRmse">–</b><span>test RMSE (kg/ha)</span></div>
+        <div class="stat"><b id="fMape">–</b><span>test MAPE</span></div>
+      </div>
+      <div class="note" id="fNote"></div>
+    </div>
+  </div>
+</div></section>
+
+<section id="how"><div class="wrap">
+  <h2><span class="n">03</span>What to notice</h2>
+  <div class="grid">
+    <div class="card"><h3>Deep trees overfit alone</h3><p>Raise max_depth in section 01: in-bag error falls to zero while out-of-bag error rises. That variance is what averaging removes.</p></div>
+    <div class="card"><h3>OOB error is free validation</h3><p>About 37% of years are missing from each bootstrap sample, so each year gets predictions from trees that never saw it. The OOB curve tracks test error without a separate hold-out.</p></div>
+    <div class="card"><h3>Forests cannot extrapolate</h3><p>Every prediction is an average of training yields. When the test years trend above anything seen in training, the forecast flattens out. Move the split year earlier to see it.</p></div>
+    <div class="card"><h3>Lags dominate</h3><p>Last year's yield carries most of the signal in a trending series. Turn off the lag features to see how much the weather variables explain on their own.</p></div>
+  </div>
+</div></section>
+</main>
+
+<footer><div class="wrap"><span>agri-rf-forecasting · MIT licence · data: <code>data/sample_yield_weather.csv</code></span><span><a href="https://github.com/lunganlungpg/agri-rf-forecasting">Source on GitHub</a></span></div></footer>
+
+<script>
+// Same rows as data/sample_yield_weather.csv, embedded so this page works offline and on GitHub Pages.
+const CSV = `year,yield_kg_ha,rainfall_mm,temp_max_c,temp_mean_c,heat_stress_days,solar_rad_mj,ndvi_peak,soil_moisture_pct
+1990,2150,620,29.8,22.8,4,17.4,0.54,26.5
+1991,2280,680,29.1,22.3,3,17.7,0.56,29.1
+1992,2100,540,31.2,23.9,7,18.8,0.51,23.4
+1993,2340,710,29.4,22.5,2,17.5,0.57,30.2
+1994,2260,600,30.1,23.1,5,18.0,0.55,25.8
+1995,2410,650,29.6,22.7,3,17.9,0.58,28.4
+1996,2530,710,29.0,22.2,2,18.1,0.61,31.2
+1997,2380,590,30.8,23.8,6,18.9,0.55,25.6
+1998,2620,780,28.9,22.4,1,17.6,0.64,33.0
+1999,2490,630,30.2,23.2,4,18.3,0.59,27.9
+2000,2710,810,28.5,21.9,1,17.3,0.66,34.5
+2001,2650,740,29.5,22.8,3,18.0,0.63,30.8
+2002,2320,520,32.0,24.8,9,19.5,0.52,22.1
+2003,2780,830,28.7,22.1,1,17.4,0.67,35.2
+2004,2710,760,29.8,22.9,3,18.2,0.65,31.5
+2005,2840,820,29.1,22.4,2,17.9,0.69,33.8
+2006,2750,700,30.5,23.5,5,18.6,0.64,29.4
+2007,2920,860,28.6,22.0,1,17.2,0.71,36.0
+2008,2890,790,29.4,22.7,2,18.2,0.68,32.7
+2009,2610,580,31.5,24.4,8,19.3,0.57,24.3
+2010,3050,890,28.4,21.8,1,17.0,0.73,37.1
+2011,3010,840,29.2,22.3,2,17.8,0.72,34.9
+2012,2880,720,30.1,23.2,4,18.5,0.66,30.2
+2013,3120,910,28.3,21.6,0,16.8,0.75,38.0
+2014,2970,750,29.9,23.0,3,18.2,0.70,31.8
+2015,2790,620,31.1,24.1,7,19.1,0.62,26.5
+2016,3210,930,28.1,21.4,0,16.9,0.77,38.8
+2017,3180,870,28.8,22.0,1,17.4,0.76,35.6
+2018,3100,810,29.4,22.6,2,17.9,0.73,33.4
+2019,3290,950,28.0,21.3,0,16.7,0.79,39.5
+2020,3240,880,28.7,21.9,1,17.3,0.77,36.2
+2021,3350,920,28.3,21.5,1,17.1,0.80,37.9
+2022,3080,690,30.8,23.7,6,18.8,0.69,28.7
+2023,3420,960,27.9,21.2,0,16.6,0.82,40.1
+2024,3380,900,28.5,21.8,1,17.2,0.81,37.0`;
+
+// ==ALGO START==
+const Algo = (() => {
+  function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  // Feature engineering identical to python/agri_rf_forecast.py::load_and_preprocess
+  function load(txt) {
+    const lines = txt.trim().split(/\r?\n/), head = lines[0].split(',');
+    let rows = lines.slice(1).map(l => { const v = l.split(',').map(Number), o = {}; head.forEach((h, i) => o[h] = v[i]); return o; }).sort((a, b) => a.year - b.year);
+    rows.forEach((r, i) => {
+      r.yield_lag1 = i >= 1 ? rows[i - 1].yield_kg_ha : NaN; r.yield_lag2 = i >= 2 ? rows[i - 2].yield_kg_ha : NaN;
+      r.rainfall_ma2 = i >= 1 ? (r.rainfall_mm + rows[i - 1].rainfall_mm) / 2 : NaN; r.temp_ma2 = i >= 1 ? (r.temp_mean_c + rows[i - 1].temp_mean_c) / 2 : NaN;
+    });
+    return rows.filter(r => Object.values(r).every(v => !Number.isNaN(v)));
+  }
+  // Weighted CART regression tree. w[i] = bootstrap count (0 = out of bag).
+  function makeTree(X, y, w, opt, r) {
+    const p = X[0].length, nodes = [];
+    const stats = idx => { let sw = 0, s = 0, s2 = 0; idx.forEach(i => { sw += w[i]; s += w[i] * y[i]; s2 += w[i] * y[i] * y[i]; }); return { sw, mean: sw ? s / sw : 0, sse: sw ? s2 - s * s / sw : 0 }; };
+    function bestSplit(node) {
+      const nIn = node.idx.filter(i => w[i] > 0).length;
+      if (node.depth >= opt.maxDepth || nIn < Math.max(2, 2 * opt.minLeaf) || node.sse <= 1e-9) return null;
+      let feats = [...Array(p).keys()];
+      if (opt.mtry < p) { for (let i = p - 1; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [feats[i], feats[k]] = [feats[k], feats[i]]; } feats = feats.slice(0, opt.mtry); }
+      let best = null;
+      for (const j of feats) {
+        // As in scikit-learn: out-of-bag rows (w = 0) are left out, and min_samples_leaf
+        // counts distinct in-bag rows while the error uses the bootstrap weights.
+        const ord = node.idx.filter(i => w[i] > 0).sort((a, b) => X[a][j] - X[b][j]), cnt = ord.length;
+        let lw = 0, ls = 0, ls2 = 0; const tw = node.sw; let ts = 0, ts2 = 0; ord.forEach(i => { ts += w[i] * y[i]; ts2 += w[i] * y[i] * y[i]; });
+        for (let k = 0; k < cnt - 1; k++) {
+          const i = ord[k]; lw += w[i]; ls += w[i] * y[i]; ls2 += w[i] * y[i] * y[i];
+          const xa = X[i][j], xb = X[ord[k + 1]][j]; if (xb <= xa + 1e-12) continue;
+          const rw = tw - lw; if (k + 1 < opt.minLeaf || cnt - k - 1 < opt.minLeaf) continue;
+          const rs = ts - ls, rs2 = ts2 - ls2, sse = (ls2 - ls * ls / lw) + (rs2 - rs * rs / rw), gain = node.sse - sse;
+          if (!best || gain > best.gain + 1e-9) best = { j, thr: (xa + xb) / 2, gain };
+        }
+      }
+      return best && best.gain > 1e-9 ? best : null;
+    }
+    function mk(idx, depth, parent) { const s = stats(idx), n = { id: nodes.length, idx, depth, parent, sw: s.sw, mean: s.mean, sse: s.sse, leaf: true, order: -1 }; nodes.push(n); n.cand = bestSplit(n); return n; }
+    const all = [...Array(X.length).keys()], root = mk(all, 0, -1);
+    let steps = 0;
+    // Best-first growth: expand the frontier node whose best split reduces SSE most.
+    function grow() {
+      let pick = null; nodes.forEach(n => { if (n.leaf && n.cand && (!pick || n.cand.gain > pick.cand.gain)) pick = n; });
+      if (!pick) return false;
+      const { j, thr, gain } = pick.cand; pick.leaf = false; pick.j = j; pick.thr = thr; pick.gain = gain; pick.order = steps++;
+      pick.L = mk(pick.idx.filter(i => X[i][j] <= thr), pick.depth + 1, pick.id).id;
+      pick.R = mk(pick.idx.filter(i => X[i][j] > thr), pick.depth + 1, pick.id).id;
+      return true;
+    }
+    function predict(x) { let n = root; while (!n.leaf) n = nodes[x[n.j] <= n.thr ? n.L : n.R]; return n.mean; }
+    return { nodes, root, grow, predict, growAll() { while (grow()); return this; }, get splits() { return steps; } };
+  }
+  function bootstrap(n, r) { const w = new Array(n).fill(0); for (let k = 0; k < n; k++) w[Math.floor(r() * n)]++; return w; }
+  function forest(X, y, opt, seed) {
+    const r = rng(seed), trees = [], n = X.length, p = X[0].length, imp = new Array(p).fill(0);
+    return {
+      trees, imp,
+      addTree() {
+        const w = opt.bootstrap === false ? new Array(n).fill(1) : bootstrap(n, r);
+        const t = makeTree(X, y, w, opt, r).growAll(); t.w = w;
+        // MDI per tree, normalised then averaged (scikit-learn convention)
+        const ti = new Array(p).fill(0); t.nodes.forEach(nd => { if (!nd.leaf) ti[nd.j] += nd.gain; });
+        const s = ti.reduce((a, b) => a + b, 0); trees.push(t);
+        for (let j = 0; j < p; j++) imp[j] = (imp[j] * (trees.length - 1) + (s ? ti[j] / s : 0)) / trees.length;
+        return t;
+      },
+      predictAll(x) { return trees.map(t => t.predict(x)); },
+      predict(x) { let s = 0; trees.forEach(t => s += t.predict(x)); return s / trees.length; },
+      oob() { // OOB prediction per training row, NaN when every tree saw it
+        return X.map((x, i) => { let s = 0, c = 0; trees.forEach(t => { if (t.w[i] === 0) { s += t.predict(x); c++; } }); return c ? s / c : NaN; });
+      }
+    };
+  }
+  const rmse = (a, b) => { let s = 0, c = 0; a.forEach((v, i) => { if (!Number.isNaN(b[i])) { s += (v - b[i]) ** 2; c++; } }); return c ? Math.sqrt(s / c) : NaN; };
+  const r2 = (a, b) => { const m = a.filter((_, i) => !Number.isNaN(b[i])); const mu = m.reduce((x, y) => x + y, 0) / m.length; let ss = 0, st = 0; a.forEach((v, i) => { if (!Number.isNaN(b[i])) { ss += (v - b[i]) ** 2; st += (v - mu) ** 2; } }); return 1 - ss / st; };
+  const mape = (a, b) => { let s = 0; a.forEach((v, i) => s += Math.abs((v - b[i]) / v)); return s / a.length; };
+  const quantile = (arr, q) => { const s = [...arr].sort((a, b) => a - b), pos = (s.length - 1) * q, lo = Math.floor(pos); return s[lo] + (s[Math.min(lo + 1, s.length - 1)] - s[lo]) * (pos - lo); };
+  return { rng, load, makeTree, bootstrap, forest, rmse, r2, mape, quantile };
+})();
+// ==ALGO END==
+
+(() => {
+  const $ = id => document.getElementById(id);
+  const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const hexRgb = h => { h = h.replace('#', ''); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const mix = (a, b, t) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t))})`;
+  function fit(cv) { const dpr = devicePixelRatio || 1, w = cv.clientWidth, h = Math.min(+cv.dataset.h, cv.dataset.ratio ? w * +cv.dataset.ratio : Infinity); cv.style.height = h + 'px'; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.font = '11px Inter,sans-serif'; return { ctx, w, h }; }
+  const root = document.documentElement;
+  try { const t = localStorage.getItem('rf-viz-theme'); if (t) root.dataset.theme = t; } catch (e) {}
+  $('theme').onclick = () => { const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; root.dataset.theme = dark ? 'light' : 'dark'; try { localStorage.setItem('rf-viz-theme', root.dataset.theme); } catch (e) {} drawTree(); drawForest(); };
+
+  const ROWS = Algo.load(CSV), YEARS = ROWS.map(r => r.year), Y = ROWS.map(r => r.yield_kg_ha);
+  const DEFAULT = ['yield_lag1', 'yield_lag2', 'rainfall_mm', 'temp_mean_c', 'solar_rad_mj', 'ndvi_peak', 'soil_moisture_pct', 'rainfall_ma2', 'temp_ma2'];
+  const EXTRA = ['heat_stress_days', 'temp_max_c'];
+  const NICE = { yield_lag1: 'Yield lag 1', yield_lag2: 'Yield lag 2', rainfall_mm: 'Rainfall (mm)', temp_mean_c: 'Mean temp (°C)', solar_rad_mj: 'Solar rad. (MJ)', ndvi_peak: 'Peak NDVI', soil_moisture_pct: 'Soil moisture (%)', rainfall_ma2: 'Rainfall MA2', temp_ma2: 'Temp MA2', heat_stress_days: 'Heat-stress days', temp_max_c: 'Max temp (°C)' };
+  const ALL = DEFAULT.concat(EXTRA), yLo = Math.min(...Y), yHi = Math.max(...Y);
+  const ycol = v => mix(hexRgb(css('--lo')), hexRgb(css('--hi')), Math.max(0, Math.min(1, (v - yLo) / (yHi - yLo))));
+  const fmtv = (f, v) => f.includes('ndvi') ? v.toFixed(2) : f.includes('temp') || f.includes('solar') || f.includes('moisture') ? v.toFixed(1) : Math.round(v);
+
+  // ---------- Section 01: single tree ----------
+  ALL.forEach(f => { $('tx').add(new Option(NICE[f], f)); $('ty').add(new Option(NICE[f], f)); });
+  $('tx').value = 'yield_lag1'; $('ty').value = 'rainfall_mm';
+  const T = { seed: 3, tree: null, w: null, X: null, playing: false, timer: null };
+  function tReset() {
+    $('tDepthO').textContent = $('tDepth').value; $('tLeafO').textContent = $('tLeaf').value;
+    const fx = $('tx').value, fy = $('ty').value; T.feats = [fx, fy]; T.X = ROWS.map(r => [r[fx], r[fy]]);
+    const r = Algo.rng(T.seed); T.w = $('tBoot').checked ? Algo.bootstrap(ROWS.length, r) : new Array(ROWS.length).fill(1);
+    T.tree = Algo.makeTree(T.X, Y, T.w, { maxDepth: +$('tDepth').value, minLeaf: +$('tLeaf').value, mtry: 2 }, r);
+    drawTree();
+  }
+  function drawTree() {
+    if (!T.tree) return;
+    const { nodes } = T.tree, X = T.X, cv = $('part'), { ctx, w, h } = fit(cv), pl = 46, pb = 34, W = w - pl - 8, H = h - pb - 8;
+    const xs = X.map(p => p[0]), ys = X.map(p => p[1]), padX = (Math.max(...xs) - Math.min(...xs)) * 0.06, padY = (Math.max(...ys) - Math.min(...ys)) * 0.06;
+    const v = { x0: Math.min(...xs) - padX, x1: Math.max(...xs) + padX, y0: Math.min(...ys) - padY, y1: Math.max(...ys) + padY };
+    const sx = x => pl + (x - v.x0) / (v.x1 - v.x0) * W, sy = y => 8 + H - (y - v.y0) / (v.y1 - v.y0) * H;
+    const newest = nodes.reduce((b, n) => (!n.leaf && (!b || n.order > b.order)) ? n : b, null);
+    // draw leaf rectangles by walking the tree with bounds
+    const walk = (n, b) => {
+      if (n.leaf) { ctx.fillStyle = ycol(n.mean); ctx.fillRect(sx(b[0]), sy(b[3]), sx(b[1]) - sx(b[0]), sy(b[2]) - sy(b[3])); return; }
+      const L = b.slice(), R = b.slice(); if (n.j === 0) { L[1] = n.thr; R[0] = n.thr; } else { L[3] = n.thr; R[2] = n.thr; }
+      walk(nodes[n.L], L); walk(nodes[n.R], R);
+    };
+    walk(nodes[0], [v.x0, v.x1, v.y0, v.y1]);
+    const lines = (n, b) => {
+      if (n.leaf) return; const isNew = n === newest; ctx.strokeStyle = isNew ? css('--fc') : css('--text'); ctx.lineWidth = isNew ? 3 : 1.2; ctx.beginPath();
+      if (n.j === 0) { ctx.moveTo(sx(n.thr), sy(b[2])); ctx.lineTo(sx(n.thr), sy(b[3])); } else { ctx.moveTo(sx(b[0]), sy(n.thr)); ctx.lineTo(sx(b[1]), sy(n.thr)); }
+      ctx.stroke(); const L = b.slice(), R = b.slice(); if (n.j === 0) { L[1] = n.thr; R[0] = n.thr; } else { L[3] = n.thr; R[2] = n.thr; }
+      lines(nodes[n.L], L); lines(nodes[n.R], R);
+    };
+    lines(nodes[0], [v.x0, v.x1, v.y0, v.y1]);
+    X.forEach((p, i) => { ctx.beginPath(); const r = T.w[i] ? 3 + 1.6 * T.w[i] : 4; ctx.arc(sx(p[0]), sy(p[1]), r, 0, 7); if (T.w[i]) { ctx.fillStyle = ycol(Y[i]); ctx.fill(); ctx.strokeStyle = css('--text'); ctx.lineWidth = 1; ctx.stroke(); } else { ctx.strokeStyle = css('--text'); ctx.lineWidth = 1.5; ctx.setLineDash([2, 2]); ctx.stroke(); ctx.setLineDash([]); } });
+    ctx.strokeStyle = css('--border'); ctx.strokeRect(pl + .5, 8.5, W, H); ctx.fillStyle = css('--muted');
+    [0, .25, .5, .75, 1].forEach(t => { const xv = v.x0 + t * (v.x1 - v.x0), yv = v.y0 + t * (v.y1 - v.y0), lx = String(fmtv(T.feats[0], xv)), tw = ctx.measureText(lx).width; ctx.fillText(lx, Math.max(pl, Math.min(w - tw - 2, sx(xv) - tw / 2)), h - 18); ctx.fillText(fmtv(T.feats[1], yv), 2, sy(yv) + 4); });
+    { const lab = NICE[T.feats[0]] + ' →'; ctx.fillText(lab, pl + W - ctx.measureText(lab).width, h - 3); }
+    ctx.fillText('↑ ' + NICE[T.feats[1]], pl + 6, 20);
+    drawDiagram(newest); tStats();
+  }
+  function drawDiagram(newest) {
+    const { nodes } = T.tree, cv = $('tdiag'), { ctx, w, h } = fit(cv);
+    const leaves = []; const order = n => { if (n.leaf) { leaves.push(n); return; } order(nodes[n.L]); order(nodes[n.R]); }; order(nodes[0]);
+    const maxD = Math.max(...nodes.map(n => n.depth)), pos = new Map(), lw = (w - 20) / leaves.length, rad0 = Math.max(4, Math.min(11, lw / 2.6)), dy = (h - 14 - rad0 - 18) / Math.max(1, maxD);
+    const place = n => { if (n.leaf) { const k = leaves.indexOf(n); pos.set(n.id, [10 + lw * (k + 0.5), 14 + n.depth * dy]); } else { place(nodes[n.L]); place(nodes[n.R]); const a = pos.get(n.L), b = pos.get(n.R); pos.set(n.id, [(a[0] + b[0]) / 2, 14 + n.depth * dy]); } };
+    place(nodes[0]);
+    ctx.lineWidth = 1.2; nodes.forEach(n => { if (n.leaf) return; const p = pos.get(n.id);[n.L, n.R].forEach(c => { const q = pos.get(c); ctx.strokeStyle = css('--border'); ctx.beginPath(); ctx.moveTo(...p); ctx.lineTo(q[0], q[1]); ctx.stroke(); }); });
+    const rad = rad0;
+    nodes.forEach(n => {
+      const p = pos.get(n.id); ctx.beginPath(); ctx.arc(p[0], p[1], rad, 0, 7); ctx.fillStyle = ycol(n.mean); ctx.fill(); ctx.strokeStyle = n === newest ? css('--fc') : css('--text'); ctx.lineWidth = n === newest ? 3 : 1; ctx.stroke();
+      ctx.fillStyle = css('--text');
+      if (!n.leaf && (n.depth < 3 || lw * Math.pow(2, maxD - n.depth) > 120)) { const t = `${T.feats[n.j] === T.feats[0] ? 'x' : 'y'} ≤ ${fmtv(T.feats[n.j], n.thr)}`; ctx.fillText(t, p[0] + rad + 3, p[1] + 4); }
+      if (n.leaf && lw > 34) { const t = Math.round(n.mean); ctx.fillText(t, p[0] - ctx.measureText(t).width / 2, p[1] + rad + 12); }
+    });
+    $('tdCap').textContent = `Tree diagram: x = ${NICE[T.feats[0]]}, y = ${NICE[T.feats[1]]}. Leaves show mean yield (kg/ha).`;
+  }
+  function tStats() {
+    const t = T.tree, leaves = t.nodes.filter(n => n.leaf).length, pred = T.X.map(x => t.predict(x));
+    const inb = Y.map((v, i) => T.w[i] ? v : NaN), oob = Y.map((v, i) => T.w[i] ? NaN : v);
+    const rIn = Algo.rmse(pred, inb), rOob = Algo.rmse(pred, oob);
+    $('tLeaves').textContent = leaves; $('tDepthNow').textContent = Math.max(...t.nodes.map(n => n.depth));
+    $('tIn').textContent = isNaN(rIn) ? '–' : Math.round(rIn); $('tOob').textContent = isNaN(rOob) ? 'n/a' : Math.round(rOob);
+    const more = t.nodes.some(n => n.leaf && n.cand), newest = t.nodes.reduce((b, n) => (!n.leaf && (!b || n.order > b.order)) ? n : b, null);
+    $('tNote').innerHTML = !newest ? `One leaf: every year is predicted as the bootstrap mean, ${Math.round(t.nodes[0].mean)} kg/ha. Press Split.`
+      : more ? `Split ${t.splits}: <b>${NICE[T.feats[newest.j]]} ≤ ${fmtv(T.feats[newest.j], newest.thr)}</b> cut the squared error by ${Math.round(newest.gain / 1e3).toLocaleString()}k (kg/ha)².`
+      : `<span class="status good">Fully grown.</span> ${!isNaN(rOob) && rOob > 1.5 * rIn ? `<span class="status warn">Out-of-bag error is ${(rOob / Math.max(rIn, 1)).toFixed(1)}× the in-bag error: one tree overfits.</span> Section 02 averages many.` : 'Compare in-bag and out-of-bag error, then raise max_depth.'}`;
+    $('tPlay').textContent = !more ? 'Done' : T.playing ? 'Pause' : 'Play';
+  }
+  function tLoop() { if (!T.playing) return; if (!T.tree.grow()) { T.playing = false; drawTree(); return; } drawTree(); T.timer = setTimeout(tLoop, 650); }
+  $('tPlay').onclick = () => { T.playing = !T.playing; clearTimeout(T.timer); if (T.playing) tLoop(); else tStats(); };
+  $('tStep').onclick = () => { T.playing = false; clearTimeout(T.timer); T.tree.grow(); drawTree(); };
+  $('tAll').onclick = () => { T.playing = false; clearTimeout(T.timer); T.tree.growAll(); drawTree(); };
+  $('tNew').onclick = () => { T.seed++; tRestart(); };
+  function tRestart() { clearTimeout(T.timer); const was = T.playing; tReset(); if (was) tLoop(); }
+  ['tx', 'ty'].forEach(id => $(id).addEventListener('change', tRestart));
+  ['tDepth', 'tLeaf'].forEach(id => $(id).addEventListener('input', tRestart));
+  $('tBoot').addEventListener('change', tRestart);
+
+  // ---------- Section 02: forest ----------
+  const F = { feats: new Set(DEFAULT), seed: 42, playing: true, model: null, hist: [] };
+  $('feats').innerHTML = ALL.map(f => `<button data-f="${f}" aria-pressed="${F.feats.has(f)}">${NICE[f]}</button>`).join('');
+  $('feats').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const f = b.dataset.f; if (F.feats.has(f)) { if (F.feats.size === 1) return; F.feats.delete(f); } else F.feats.add(f); b.setAttribute('aria-pressed', F.feats.has(f)); fRestart(); });
+  function fRestart() {
+    const feats = ALL.filter(f => F.feats.has(f)), p = feats.length;
+    $('mtry').max = p; if (+$('mtry').value > p || F.lastP !== p) $('mtry').value = p; F.lastP = p;
+    $('nTO').textContent = $('nT').value; $('fDepthO').textContent = $('fDepth').value; $('fLeafO').textContent = $('fLeaf').value;
+    $('mtryO').textContent = +$('mtry').value === p ? `${p} (all)` : $('mtry').value; $('splitO').textContent = $('split').value;
+    const sy = +$('split').value; F.cols = feats;
+    F.trI = ROWS.map((r, i) => r.year <= sy ? i : -1).filter(i => i >= 0); F.teI = ROWS.map((r, i) => r.year > sy ? i : -1).filter(i => i >= 0);
+    F.Xall = ROWS.map(r => feats.map(f => r[f]));
+    F.model = Algo.forest(F.trI.map(i => F.Xall[i]), F.trI.map(i => Y[i]), { maxDepth: +$('fDepth').value, minLeaf: +$('fLeaf').value, mtry: +$('mtry').value }, F.seed);
+    F.hist = []; F.playing = true; drawForest();
+  }
+  function addTree() {
+    if (F.model.trees.length >= +$('nT').value) return false;
+    F.model.addTree();
+    const oob = F.model.oob(), yTr = F.trI.map(i => Y[i]), te = F.teI.map(i => F.model.predict(F.Xall[i]));
+    F.hist.push([Algo.rmse(yTr, oob), F.teI.length ? Algo.rmse(F.teI.map(i => Y[i]), te) : NaN]);
+    return true;
+  }
+  function drawForest() {
+    const m = F.model, nT = m.trees.length;
+    // time series
+    { const cv = $('ts'), { ctx, w, h } = fit(cv), pl = 46, pr = 10, pt = 10, pb = 24, W = w - pl - pr, H = h - pt - pb;
+      const y0 = Math.floor((yLo - 250) / 250) * 250, y1 = Math.ceil((yHi + 150) / 250) * 250, x0 = YEARS[0], x1 = YEARS[YEARS.length - 1];
+      const sx = x => pl + (x - x0) / (x1 - x0) * W, sy = y => pt + H - (y - y0) / (y1 - y0) * H;
+      ctx.strokeStyle = css('--border'); ctx.fillStyle = css('--muted');
+      for (let v = y0; v <= y1; v += 250) { ctx.beginPath(); ctx.moveTo(pl, sy(v)); ctx.lineTo(pl + W, sy(v)); ctx.stroke(); if ((v / 250) % 2 === 0) ctx.fillText(v, 4, sy(v) + 4); }
+      for (let yr = Math.ceil(x0 / 5) * 5; yr <= x1; yr += 5) ctx.fillText(yr, sx(yr) - 13, h - 6);
+      const split = +$('split').value; ctx.setLineDash([4, 4]); ctx.strokeStyle = css('--muted'); ctx.beginPath(); ctx.moveTo(sx(split + 0.5), pt); ctx.lineTo(sx(split + 0.5), pt + H); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillText('train', sx(split + 0.5) - 34, pt + 12); ctx.fillText('test', sx(split + 0.5) + 6, pt + 12);
+      if (nT) {
+        const trainMaxY = Math.max(...F.trI.map(i => Y[i])); ctx.setLineDash([2, 4]); ctx.strokeStyle = css('--fc'); ctx.globalAlpha = .6; ctx.beginPath(); ctx.moveTo(sx(split + 0.5), sy(trainMaxY)); ctx.lineTo(pl + W, sy(trainMaxY)); ctx.stroke(); ctx.globalAlpha = 1; ctx.setLineDash([]);
+        const band = YEARS.map((_, i) => { const ps = m.predictAll(F.Xall[i]); return [Algo.quantile(ps, 0.1), Algo.quantile(ps, 0.9)]; });
+        ctx.fillStyle = css('--fc'); ctx.globalAlpha = 0.14; ctx.beginPath(); YEARS.forEach((yr, i) => i ? ctx.lineTo(sx(yr), sy(band[i][1])) : ctx.moveTo(sx(yr), sy(band[i][1]))); for (let i = YEARS.length - 1; i >= 0; i--) ctx.lineTo(sx(YEARS[i]), sy(band[i][0])); ctx.fill(); ctx.globalAlpha = 1;
+        const oob = m.oob(); ctx.strokeStyle = css('--oob'); ctx.lineWidth = 2; ctx.beginPath(); let started = false; F.trI.forEach((i, k) => { if (Number.isNaN(oob[k])) { started = false; return; } started ? ctx.lineTo(sx(YEARS[i]), sy(oob[k])) : ctx.moveTo(sx(YEARS[i]), sy(oob[k])); started = true; }); ctx.stroke();
+        if (F.teI.length) { ctx.strokeStyle = css('--fc'); ctx.lineWidth = 2.4; ctx.beginPath(); const last = F.trI[F.trI.length - 1]; ctx.moveTo(sx(YEARS[last]), sy(Number.isNaN(oob[oob.length - 1]) ? Y[last] : oob[oob.length - 1])); F.teI.forEach(i => ctx.lineTo(sx(YEARS[i]), sy(m.predict(F.Xall[i])))); ctx.stroke(); }
+      }
+      ctx.strokeStyle = css('--act'); ctx.lineWidth = 1.6; ctx.beginPath(); YEARS.forEach((yr, i) => i ? ctx.lineTo(sx(yr), sy(Y[i])) : ctx.moveTo(sx(yr), sy(Y[i]))); ctx.stroke();
+      ctx.fillStyle = css('--act'); YEARS.forEach((yr, i) => { ctx.beginPath(); ctx.arc(sx(yr), sy(Y[i]), 2.4, 0, 7); ctx.fill(); });
+      ctx.fillStyle = css('--muted'); ctx.fillText('yield (kg/ha)', pl + 4, pt + H - 4);
+    }
+    // error curve
+    { const cv = $('errc'), { ctx, w, h } = fit(cv), pl = 38, pr = 8, pt = 8, pb = 20, W = w - pl - pr, H = h - pt - pb, N = +$('nT').value;
+      const vals = F.hist.flat().filter(v => !Number.isNaN(v)), top = vals.length ? Math.max(...vals) * 1.1 : 400;
+      const sx = k => pl + (k - 1) / Math.max(1, N - 1) * W, sy = v => pt + H - v / top * H;
+      ctx.strokeStyle = css('--border'); ctx.strokeRect(pl + .5, pt + .5, W, H); ctx.fillStyle = css('--muted');
+      [0, .5, 1].forEach(t => ctx.fillText(Math.round(top * t), 4, sy(top * t) + 4)); ctx.fillText('1', pl, h - 5); ctx.fillText(N + ' trees', pl + W - 46, h - 5);
+      [[0, '--oob'], [1, '--fc']].forEach(([k, c]) => { ctx.strokeStyle = css(c); ctx.lineWidth = 1.8; ctx.beginPath(); let s = false; F.hist.forEach((hv, i) => { const v = hv[k]; if (Number.isNaN(v)) { s = false; return; } s ? ctx.lineTo(sx(i + 1), sy(v)) : ctx.moveTo(sx(i + 1), sy(v)); s = true; }); ctx.stroke(); });
+    }
+    // importance
+    { const cv = $('imp'), { ctx, w, h } = fit(cv), items = F.cols.map((f, j) => [f, m.imp[j] || 0]).sort((a, b) => b[1] - a[1]), rowH = (h - 6) / items.length, lab = 104;
+      items.forEach(([f, v], k) => { const y = 3 + k * rowH; ctx.fillStyle = css('--muted'); ctx.font = `${Math.min(11, rowH - 2)}px Inter,sans-serif`; ctx.fillText(NICE[f], 2, y + rowH * 0.7); ctx.fillStyle = css('--accent'); ctx.fillRect(lab, y + rowH * 0.18, (w - lab - 40) * v / Math.max(1e-9, items[0][1]), rowH * 0.64); ctx.fillStyle = css('--text'); ctx.fillText((100 * v).toFixed(0) + '%', lab + (w - lab - 40) * v / Math.max(1e-9, items[0][1]) + 4, y + rowH * 0.7); });
+    }
+    // stats
+    $('fN').textContent = `${nT} / ${$('nT').value}`;
+    if (nT) {
+      const oob = m.oob(), yTr = F.trI.map(i => Y[i]), te = F.teI.map(i => m.predict(F.Xall[i])), yTe = F.teI.map(i => Y[i]);
+      const r2 = Algo.r2(yTr, oob); $('fR2').textContent = Number.isNaN(r2) ? '–' : r2.toFixed(3);
+      $('fRmse').textContent = yTe.length ? Math.round(Algo.rmse(yTe, te)) : 'n/a'; $('fMape').textContent = yTe.length ? (100 * Algo.mape(yTe, te)).toFixed(1) + '%' : 'n/a';
+      const trMax = Math.max(...yTr), above = yTe.filter(v => v > trMax).length, top = F.cols.map((f, j) => [f, m.imp[j]]).sort((a, b) => b[1] - a[1])[0];
+      $('fNote').innerHTML = `${nT < +$('nT').value ? 'Adding trees… ' : '<span class="status good">Forest complete.</span> '}Most important: <b>${NICE[top[0]]}</b> (${(100 * top[1]).toFixed(0)}%).` +
+        (above ? ` <span class="status warn">${above} test year${above > 1 ? 's' : ''} exceed${above > 1 ? '' : 's'} the highest training yield (${trMax}, dotted line).</span> A forest can only average yields it has seen, so it cannot forecast above that line.` : '');
+    } else { $('fR2').textContent = $('fRmse').textContent = $('fMape').textContent = '–'; $('fNote').textContent = 'No trees yet.'; }
+    $('fPlay').textContent = nT >= +$('nT').value ? 'Done' : F.playing ? 'Pause' : 'Play';
+  }
+  function fTick() {
+    if (F.playing && F.model) { const k = F.model.trees.length < 20 ? 1 : F.model.trees.length < 80 ? 2 : 4; let any = false; for (let q = 0; q < k; q++) any = addTree() || any; if (any) drawForest(); else { F.playing = false; drawForest(); } }
+    setTimeout(() => requestAnimationFrame(fTick), F.model && F.model.trees.length < 20 ? 140 : 30);
+  }
+  $('fPlay').onclick = () => { if (F.model.trees.length >= +$('nT').value) return; F.playing = !F.playing; drawForest(); };
+  $('fStep').onclick = () => { F.playing = false; addTree(); drawForest(); };
+  $('fAll').onclick = () => { F.playing = false; while (addTree()); drawForest(); };
+  $('fSeed').onclick = () => { F.seed++; fRestart(); };
+  ['fDepth', 'fLeaf', 'mtry', 'split'].forEach(id => $(id).addEventListener('input', fRestart));
+  $('nT').addEventListener('input', () => { $('nTO').textContent = $('nT').value; if (F.model.trees.length > +$('nT').value) fRestart(); else { F.playing = true; drawForest(); } });
+
+  let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { drawTree(); drawForest(); }, 120); });
+  tReset(); fRestart(); fTick();
+})();
+</script>
+</body>
+</html>

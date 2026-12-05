@@ -5,6 +5,7 @@
 [![Plotly Interactive](https://img.shields.io/badge/Plotly-Interactive%20Dashboard-3F4F75.svg)](plots/interactive_dashboard.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE.md)
 [![GitHub Package](https://img.shields.io/badge/ghcr.io-agri--rf--forecasting-2496ED.svg?logo=docker&logoColor=white)](https://github.com/lunganlungpg/agri-rf-forecasting/pkgs/container/agri-rf-forecasting)
+[![Algorithm Visualiser](https://img.shields.io/badge/Algorithm%20Visualiser-live-0b7a55.svg)](https://lunganlungpg.github.io/agri-rf-forecasting/)
 
 A research-grade repository implementing **Random Forest (RF)** regression for agricultural yield and time-series forecasting. Includes end-to-end pipelines in both **Python and R**, publication-ready visualizations, interactive **Plotly** HTML dashboards, and an interactive tutorial notebook.
 
@@ -23,6 +24,20 @@ A research-grade repository implementing **Random Forest (RF)** regression for a
 
 ### 4. Residuals & Error Diagnostics
 ![Residual Diagnostics](plots/residuals_diagnostic.png)
+
+---
+
+## 🧮 Random Forest Algorithm Visualiser
+
+### [▶ Open the visualiser](https://lunganlungpg.github.io/agri-rf-forecasting/)
+
+Watch the forest being built on the repository's yield series, step by step, in your browser:
+
+- **Grow one tree**: a CART regression tree on a bootstrap sample, one split at a time (largest SSE reduction first), shown as a partition of the feature plane and as a tree diagram, with in-bag vs out-of-bag error.
+- **Build the forest**: trees are added one by one; the out-of-bag fit, the test-period forecast with a 10–90% band across trees, OOB and test RMSE against the number of trees, and impurity-based feature importance all update live.
+- **Reactive controls**: feature set (same lag and moving-average features as the Python pipeline), number of trees, `max_depth`, `max_features`, `min_samples_leaf`, and the train/test split year.
+
+It also shows a key limitation: a random forest cannot forecast above the highest yield in its training data. Tree splits match scikit-learn's `DecisionTreeRegressor`. Source: [`docs/index.html`](docs/index.html) (single self-contained file; open it locally or via GitHub Pages).
 
 ---
 
@@ -54,6 +69,8 @@ Explore the models interactively in any web browser:
 │   ├── residuals_diagnostic.png      # Residuals vs fitted and error distribution
 │   ├── interactive_dashboard.html    # Standalone interactive Plotly dashboard
 │   └── interactive_3d_surface.html   # Rotatable 3D response surface
+├── docs/
+│   └── index.html                    # Interactive algorithm visualiser (GitHub Pages)
 ├── python/
 │   ├── __init__.py                   # Public API of the `agrirf` Python package
 │   ├── cli.py                        # `agri-rf` command-line tool
