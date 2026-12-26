@@ -14,5 +14,6 @@ The data frame with lag columns and complete cases only.
 }
 \description{
 Creates \code{yield_lag1} and \code{yield_lag2} (yield in the previous one and two
-seasons) and drops the first rows that have no lag available.
+seasons) and drops the rows that have no lag available. The lag is always
+the yield of the year before, also if the record has gaps.
 }

@@ -53,16 +53,19 @@ rf_load_sample_data <- function(path = rf_sample_data_path()) {
 #' Add autoregressive yield lags
 #'
 #' Creates `yield_lag1` and `yield_lag2` (yield in the previous one and two
-#' seasons) and drops the first rows that have no lag available.
+#' seasons) and drops the rows that have no lag available. The lag is always
+#' the yield of the year before, also if the record has gaps.
 #'
 #' @param df Data frame with `year` and `yield_kg_ha` columns.
 #' @return The data frame with lag columns and complete cases only.
 #' @export
 rf_add_lag_features <- function(df) {
+  if (anyDuplicated(df$year)) {
+    stop("Some years occur twice. The lags need one row per year.", call. = FALSE)
+  }
   df <- df[order(df$year), ]
-  n <- nrow(df)
-  df$yield_lag1 <- c(NA, df$yield_kg_ha[seq_len(n - 1)])
-  df$yield_lag2 <- c(NA, NA, df$yield_kg_ha[seq_len(n - 2)])
+  df$yield_lag1 <- df$yield_kg_ha[match(df$year - 1, df$year)]
+  df$yield_lag2 <- df$yield_kg_ha[match(df$year - 2, df$year)]
   stats::na.omit(df)
 }
 
