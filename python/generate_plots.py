@@ -12,16 +12,15 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.inspection import PartialDependenceDisplay
-from sklearn.metrics import mean_squared_error, r2_score
 
 # Works both inside the installed ``agrirf`` package and as a plain script
 # run from the repository (``python python/<script>.py``).
 try:
     from .agri_rf_data import resolve_data_path, resolve_output_dir
-    from .agri_rf_forecast import load_and_preprocess
+    from .agri_rf_forecast import evaluate_forecast, load_and_preprocess, rolling_forecast
 except ImportError:  # no parent package -> running as a standalone script
     from agri_rf_data import resolve_data_path, resolve_output_dir
-    from agri_rf_forecast import load_and_preprocess
+    from agri_rf_forecast import evaluate_forecast, load_and_preprocess, rolling_forecast
 
 
 def create_plots(data_path=None, output_dir=None):
@@ -49,33 +48,33 @@ def create_plots(data_path=None, output_dir=None):
     rf = RandomForestRegressor(n_estimators=200, max_depth=6, random_state=42)
     rf.fit(X, y)
 
-    # 1. Ensemble Predictions and Standard Error from individual trees
-    tree_preds = np.array([tree.predict(X.values) for tree in rf.estimators_])
-    y_pred_mean = np.mean(tree_preds, axis=0)
-    y_pred_std = np.std(tree_preds, axis=0)
-    ci_lower = y_pred_mean - 1.96 * y_pred_std
-    ci_upper = y_pred_mean + 1.96 * y_pred_std
+    # Forecasts of each season from the seasons before it. The fit of the forest to
+    # the years it was trained on looks far better and means nothing for the next year.
+    ahead = rolling_forecast(df)
+    m = evaluate_forecast(ahead["actual"], ahead["forecast"])
+    simple = evaluate_forecast(ahead["actual"], ahead["last_year"])
+    inside = ahead["actual"].between(ahead["lower"], ahead["upper"]).mean()
 
-    rmse = np.sqrt(mean_squared_error(y, y_pred_mean))
-    r2 = r2_score(y, y_pred_mean)
-    mape = np.mean(np.abs((y - y_pred_mean) / y)) * 100
-
-    # Plot 1: Forecast Trajectory & Confidence Interval
+    # Plot 1: Forecast Trajectory & Prediction Interval
     plt.figure(figsize=(10, 5), dpi=300)
-    years = df["year"].values
-    plt.plot(years, y.values, marker="o", color="#065f46", linewidth=2.2, label="Actual Observed Yield", zorder=3)
-    plt.plot(years, y_pred_mean, marker="s", color="#0284c7", linewidth=2, linestyle="--", label="Random Forest Forecast", zorder=4)
-    plt.fill_between(years, ci_lower, ci_upper, color="#38bdf8", alpha=0.25, label="95% Ensemble Confidence Interval")
+    plt.plot(df["year"], y, marker="o", color="#065f46", linewidth=2.2, label="Observed yield", zorder=3)
+    plt.plot(ahead["year"], ahead["forecast"], marker="s", color="#0284c7", linewidth=2, linestyle="--",
+             label="Forecast from earlier seasons", zorder=4)
+    plt.fill_between(ahead["year"], ahead["lower"], ahead["upper"], color="#38bdf8", alpha=0.25,
+                     label="80% prediction interval")
 
-    plt.title("Agricultural Crop Yield Forecasting: Actual vs. Random Forest Trajectory", fontsize=12, fontweight="bold", pad=12)
+    plt.title("Crop Yield, One Season Ahead: Observed vs. Random Forest with Trend", fontsize=12, fontweight="bold", pad=12)
     plt.xlabel("Cropping Season (Year)", fontsize=10, fontweight="bold")
     plt.ylabel("Crop Yield (kg/ha)", fontsize=10, fontweight="bold")
     plt.grid(True, linestyle=":", alpha=0.6)
     plt.legend(frameon=True, facecolor="white", edgecolor="#cbd5e1", loc="upper left")
 
     # Metrics annotation box
-    metrics_text = f"Model Performance:\nRMSE: {rmse:.1f} kg/ha\nMAPE: {mape:.2f}%\nR²: {r2:.3f}"
-    plt.annotate(metrics_text, xy=(0.80, 0.12), xycoords="axes fraction",
+    metrics_text = (
+        f"{len(ahead)} forecasts:\nRMSE: {m['RMSE']:.0f} kg/ha\nMAPE: {m['MAPE (%)']:.1f}%\n"
+        f"R²: {m['R2']:.2f}\nin interval: {inside:.0%}\n\nlast year's yield:\nRMSE: {simple['RMSE']:.0f} kg/ha"
+    )
+    plt.annotate(metrics_text, xy=(0.80, 0.06), xycoords="axes fraction",
                  bbox=dict(boxstyle="round,pad=0.6", facecolor="#f8fafc", edgecolor="#94a3b8"),
                  fontsize=9, family="monospace")
 
@@ -120,23 +119,23 @@ def create_plots(data_path=None, output_dir=None):
 
     plt.suptitle("Non-linear Agricultural Weather Responses Captured by Random Forest", fontsize=11, fontweight="bold", y=1.02)
     plt.tight_layout()
-    plt.savefig(os.path.join(plots_dir, "partial_dependence.png"))
+    plt.savefig(os.path.join(plots_dir, "partial_dependence.png"), bbox_inches="tight")
     plt.close()
 
     # Plot 4: Residuals Diagnostic
-    residuals = y - y_pred_mean
+    residuals = ahead["actual"] - ahead["forecast"]
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4.2), dpi=300)
 
-    ax1.scatter(y_pred_mean, residuals, color="#0284c7", edgecolor="#0f172a", s=40, alpha=0.85)
+    ax1.scatter(ahead["forecast"], residuals, color="#0284c7", edgecolor="#0f172a", s=40, alpha=0.85)
     ax1.axhline(0, color="#dc2626", linestyle="--", linewidth=1.5)
-    ax1.set_title("Residuals vs. Fitted Yield", fontsize=10, fontweight="bold")
-    ax1.set_xlabel("Fitted Yield (kg/ha)", fontsize=9)
-    ax1.set_ylabel("Residuals (kg/ha)", fontsize=9)
+    ax1.set_title("Forecast Error vs. Forecast", fontsize=10, fontweight="bold")
+    ax1.set_xlabel("Forecast Yield (kg/ha)", fontsize=9)
+    ax1.set_ylabel("Observed - Forecast (kg/ha)", fontsize=9)
     ax1.grid(True, linestyle=":", alpha=0.6)
 
     ax2.hist(residuals, bins=10, color="#10b981", edgecolor="#064e3b", alpha=0.85)
     ax2.axvline(0, color="#dc2626", linestyle="--", linewidth=1.5)
-    ax2.set_title("Residuals Error Distribution", fontsize=10, fontweight="bold")
+    ax2.set_title("Distribution of Forecast Errors", fontsize=10, fontweight="bold")
     ax2.set_xlabel("Prediction Error (kg/ha)", fontsize=9)
     ax2.set_ylabel("Frequency", fontsize=9)
     ax2.grid(True, linestyle=":", alpha=0.6)

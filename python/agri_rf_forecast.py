@@ -41,7 +41,14 @@ def load_and_preprocess(filepath: str) -> pd.DataFrame:
     plus the predictor columns listed in :data:`FEATURE_COLS`.
     """
     df = pd.read_csv(filepath)
-    df = df.sort_values("year").reset_index(drop=True)
+    if df["year"].duplicated().any():
+        raise ValueError(
+            "Some years occur twice. The lags need one row per year; "
+            "run each site or variety on its own, or average them first."
+        )
+    # One row for every year: with a gap in the record, the row above is not last year
+    years = range(int(df["year"].min()), int(df["year"].max()) + 1)
+    df = df.set_index("year").reindex(years).rename_axis("year").reset_index()
 
     # 1. Autoregressive lags (Yield from previous years)
     df["yield_lag1"] = df["yield_kg_ha"].shift(1)
@@ -51,9 +58,55 @@ def load_and_preprocess(filepath: str) -> pd.DataFrame:
     df["rainfall_ma2"] = df["rainfall_mm"].rolling(window=2).mean()
     df["temp_ma2"] = df["temp_mean_c"].rolling(window=2).mean()
 
-    # Drop initial rows with NaN values created by lagging
-    df = df.dropna().reset_index(drop=True)
-    return df
+    # Drop the rows without lags or predictors. Gaps in other columns do not matter.
+    needed = [c for c in FEATURE_COLS + [TARGET_COL] if c in df]
+    return df.dropna(subset=needed).reset_index(drop=True)
+
+
+def rolling_forecast(
+    df: pd.DataFrame, feature_cols=None, first_train: int = 12, coverage: float = 0.8,
+    trend: bool = True,
+) -> pd.DataFrame:
+    """Predict every season with a forest that has seen only the seasons before it.
+
+    A forest reproduces its own training data almost perfectly, so the fit to known
+    years says nothing about the next one. Here each year is predicted by a model
+    trained on the earlier years, starting after ``first_train`` of them.
+
+    A forest also cannot predict above the highest yield it has seen, so with rising
+    yields every forecast is too low. With ``trend=True`` a straight line is fitted to
+    the earlier years and the forest predicts the deviation from it.
+
+    Returns one row per predicted year: ``actual``, ``forecast``, ``lower`` and
+    ``upper`` (from the out-of-bag errors of the training years, for the given
+    ``coverage``), and ``last_year``, the yield of the season before, as the simplest
+    rival. Weather and NDVI are those of the predicted season itself, so this is an
+    estimate shortly before harvest.
+    """
+    feature_cols = list(feature_cols or FEATURE_COLS)
+    if len(df) <= first_train:
+        raise ValueError(f"Need more than {first_train} seasons with lags, got {len(df)}")
+    tail = 100 * (1 - coverage) / 2
+    rows = []
+    for i in range(first_train, len(df)):
+        past, now = df.iloc[:i], df.iloc[[i]]
+        line = np.polyfit(past["year"], past[TARGET_COL], 1) if trend else [0.0]
+        deviation = past[TARGET_COL].to_numpy() - np.polyval(line, past["year"])
+        rf = RandomForestRegressor(
+            n_estimators=200, max_depth=6, oob_score=True, random_state=42
+        ).fit(past[feature_cols], deviation)
+        forecast = np.polyval(line, now["year"].iloc[0]) + rf.predict(now[feature_cols])[0]
+        errors = deviation - rf.oob_prediction_
+        low, high = np.percentile(errors, [tail, 100 - tail])
+        rows.append({
+            "year": int(now["year"].iloc[0]),
+            "actual": now[TARGET_COL].iloc[0],
+            "forecast": forecast,
+            "lower": forecast + low,
+            "upper": forecast + high,
+            "last_year": now["yield_lag1"].iloc[0],
+        })
+    return pd.DataFrame(rows)
 
 
 def evaluate_forecast(y_true, y_pred) -> dict:
@@ -78,7 +131,8 @@ def run_pipeline(data_path: str | None = None) -> dict:
     -------
     dict
         ``{"fold_metrics": [...], "model": RandomForestRegressor,
-        "importances": pandas.Series}`` so the results can be reused in code.
+        "importances": pandas.Series, "rolling": DataFrame}`` so the results can be
+        reused in code. ``rolling`` is the output of :func:`rolling_forecast`.
     """
     df = load_and_preprocess(resolve_data_path(data_path))
 
@@ -116,6 +170,15 @@ def run_pipeline(data_path: str | None = None) -> dict:
         print(f"Fold {fold} | Test Years: {df.loc[test_idx, 'year'].values} | RMSE: {m['RMSE']:.2f} kg/ha | MAPE: {m['MAPE (%)']:.2f}%")
         fold += 1
 
+    # One season ahead, each time with all earlier seasons
+    ahead = rolling_forecast(df)
+    print("\n" + "=" * 65)
+    print(f"One season ahead, {len(ahead)} forecasts:")
+    print("=" * 65)
+    for label, column in (("Random Forest + trend", "forecast"), ("Yield of last season", "last_year")):
+        m = evaluate_forecast(ahead["actual"], ahead[column])
+        print(f"  - {label:<22}: RMSE {m['RMSE']:.0f} kg/ha, MAPE {m['MAPE (%)']:.1f}%, R2 {m['R2']:.2f}")
+
     # Fit final model on all data for feature importance
     final_rf = RandomForestRegressor(n_estimators=150, max_depth=5, random_state=42)
     final_rf.fit(X, y)
@@ -128,7 +191,12 @@ def run_pipeline(data_path: str | None = None) -> dict:
     for feat, imp in importances.items():
         print(f"  - {feat:<20}: {imp:.4f}")
 
-    return {"fold_metrics": fold_metrics, "model": final_rf, "importances": importances}
+    return {
+        "fold_metrics": fold_metrics,
+        "model": final_rf,
+        "importances": importances,
+        "rolling": ahead,
+    }
 
 
 if __name__ == "__main__":

@@ -16,10 +16,10 @@ from sklearn.ensemble import RandomForestRegressor
 # run from the repository (``python python/<script>.py``).
 try:
     from .agri_rf_data import resolve_data_path, resolve_output_dir
-    from .agri_rf_forecast import load_and_preprocess
+    from .agri_rf_forecast import load_and_preprocess, rolling_forecast
 except ImportError:  # no parent package -> running as a standalone script
     from agri_rf_data import resolve_data_path, resolve_output_dir
-    from agri_rf_forecast import load_and_preprocess
+    from agri_rf_forecast import load_and_preprocess, rolling_forecast
 
 
 def build_interactive_dashboard(data_path=None, output_dir=None):
@@ -46,21 +46,18 @@ def build_interactive_dashboard(data_path=None, output_dir=None):
     rf = RandomForestRegressor(n_estimators=200, max_depth=6, random_state=42)
     rf.fit(X, y)
 
-    # Predictions & tree bounds
-    tree_preds = np.array([tree.predict(X.values) for tree in rf.estimators_])
-    y_pred = np.mean(tree_preds, axis=0)
-    y_std = np.std(tree_preds, axis=0)
-    upper_bound = y_pred + 1.96 * y_std
-    lower_bound = y_pred - 1.96 * y_std
+    # Every season predicted from the seasons before it, with an 80% interval
+    ahead = rolling_forecast(df)
+    ahead_years = ahead["year"].tolist()
     years = df["year"].tolist()
 
     # 1. Main Dashboard Figure (2x2 Grid)
     fig = make_subplots(
         rows=2, cols=2,
         subplot_titles=(
-            "<b>Actual vs. Forecasted Crop Yield (Interactive Trajectory)</b>",
+            "<b>Observed Yield and Forecast One Season Ahead</b>",
             "<b>Variable Importance Ranking (MDI)</b>",
-            "<b>Residuals vs. Fitted Yield (Error Diagnostics)</b>",
+            "<b>Forecast Error vs. Forecast</b>",
             "<b>Agro-Climatic Correlation Matrix</b>"
         ),
         vertical_spacing=0.15,
@@ -70,13 +67,13 @@ def build_interactive_dashboard(data_path=None, output_dir=None):
     # Subplot (1,1): Trajectory & Uncertainty Band
     fig.add_trace(
         go.Scatter(
-            x=years + years[::-1],
-            y=upper_bound.tolist() + lower_bound.tolist()[::-1],
+            x=ahead_years + ahead_years[::-1],
+            y=ahead["upper"].tolist() + ahead["lower"].tolist()[::-1],
             fill="toself",
             fillcolor="rgba(16, 185, 129, 0.15)",
             line=dict(color="rgba(255,255,255,0)"),
             hoverinfo="skip",
-            name="95% Confidence Band"
+            name="80% Prediction Interval"
         ),
         row=1, col=1
     )
@@ -93,7 +90,7 @@ def build_interactive_dashboard(data_path=None, output_dir=None):
     )
     fig.add_trace(
         go.Scatter(
-            x=years, y=y_pred,
+            x=ahead_years, y=ahead["forecast"],
             mode="lines+markers",
             name="RF Forecast",
             line=dict(color="#0284c7", width=2, dash="dash"),
@@ -121,11 +118,11 @@ def build_interactive_dashboard(data_path=None, output_dir=None):
         row=1, col=2
     )
 
-    # Subplot (2,1): Residuals vs Fitted
-    residuals = y - y_pred
+    # Subplot (2,1): Forecast errors
+    residuals = ahead["actual"] - ahead["forecast"]
     fig.add_trace(
         go.Scatter(
-            x=y_pred,
+            x=ahead["forecast"],
             y=residuals,
             mode="markers",
             name="Residuals",
@@ -135,14 +132,14 @@ def build_interactive_dashboard(data_path=None, output_dir=None):
                 line=dict(color="#0f172a", width=1),
                 opacity=0.85
             ),
-            hovertemplate="<b>Fitted</b>: %{x:.1f} kg/ha<br><b>Residual</b>: %{y:.1f} kg/ha<extra></extra>"
+            hovertemplate="<b>Forecast</b>: %{x:.1f} kg/ha<br><b>Error</b>: %{y:.1f} kg/ha<extra></extra>"
         ),
         row=2, col=1
     )
     # Zero error line
     fig.add_shape(
         type="line",
-        x0=min(y_pred), x1=max(y_pred), y0=0, y1=0,
+        x0=ahead["forecast"].min(), x1=ahead["forecast"].max(), y0=0, y1=0,
         line=dict(color="#dc2626", dash="dot", width=1.5),
         row=2, col=1
     )
@@ -182,7 +179,7 @@ def build_interactive_dashboard(data_path=None, output_dir=None):
 
     fig.update_xaxes(title_text="Mean Decrease in Impurity", row=1, col=2)
 
-    fig.update_xaxes(title_text="Fitted Yield (kg/ha)", row=2, col=1)
+    fig.update_xaxes(title_text="Forecast Yield (kg/ha)", row=2, col=1)
     fig.update_yaxes(title_text="Residual Error (kg/ha)", row=2, col=1)
 
     # Save multi-panel dashboard HTML

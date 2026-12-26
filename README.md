@@ -13,8 +13,18 @@ A research-grade repository implementing **Random Forest (RF)** regression for a
 
 ## 📈 Visual Highlights & Model Diagnostics
 
-### 1. Actual vs. Forecasted Yield Trajectory (with 95% Ensemble Confidence Interval)
+### 1. Yield Forecast One Season Ahead
+Each season is predicted by a forest that has seen only the seasons before it. Rainfall, temperature and NDVI are those of the season itself, so this is an estimate shortly before harvest.
+
 ![Forecast Trajectory](plots/forecast_trajectory.png)
+
+| 21 forecasts, 2004 to 2024 | RMSE (kg/ha) | MAPE | R² |
+| :-- | --: | --: | --: |
+| Random forest on the deviation from the trend | 84 | 2.3 % | 0.86 |
+| Random forest on the yield itself | 149 | 4.8 % | 0.56 |
+| Yield of last season | 206 | 5.5 % | 0.17 |
+
+A forest cannot predict above the highest yield it has seen, so with rising yields it is always too low. Taking out a straight line first solves most of this. The 80 % interval held 67 % of the yields, so it is too narrow for so short a record. The fit to the training years would show an R² of 0.99, which says nothing about the next season.
 
 ### 2. Relative Variable Importance (Mean Decrease in Impurity)
 ![Variable Importance](plots/feature_importance.png)
@@ -22,7 +32,7 @@ A research-grade repository implementing **Random Forest (RF)** regression for a
 ### 3. Non-linear Crop-Weather Response (Partial Dependence Plots)
 ![Partial Dependence](plots/partial_dependence.png)
 
-### 4. Residuals & Error Diagnostics
+### 4. Forecast Errors
 ![Residual Diagnostics](plots/residuals_diagnostic.png)
 
 ---

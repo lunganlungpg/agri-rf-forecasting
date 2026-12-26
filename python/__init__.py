@@ -27,6 +27,7 @@ from .agri_rf_forecast import (
     TARGET_COL,
     evaluate_forecast,
     load_and_preprocess,
+    rolling_forecast,
     run_pipeline,
 )
 from .generate_interactive_plots import build_interactive_dashboard
@@ -42,6 +43,7 @@ __all__ = [
     "resolve_data_path",
     "load_and_preprocess",
     "evaluate_forecast",
+    "rolling_forecast",
     "run_pipeline",
     "create_plots",
     "build_interactive_dashboard",
